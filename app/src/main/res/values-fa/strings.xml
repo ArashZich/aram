@@ -112,6 +112,7 @@
     <string name="history_empty">هنوز اعلانی نگه داشته نشده.</string>
     <string name="no_match">چیزی پیدا نشد.</string>
     <string name="channel">خلاصه‌ی صندوق</string>
+    <string name="channel_unread">نوتیف‌های تازه</string>
     <string name="summary_all">همه در آرام</string>
     <string name="summary_idle">آرام روشن است</string>
     <plurals name="summary_title">

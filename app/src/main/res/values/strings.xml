@@ -112,6 +112,7 @@
     <string name="history_empty">No notifications kept yet.</string>
     <string name="no_match">Nothing matches.</string>
     <string name="channel">Inbox summary</string>
+    <string name="channel_unread">New notifications</string>
     <string name="summary_all">All in Aram</string>
     <string name="summary_idle">Aram is on</string>
     <plurals name="summary_title">

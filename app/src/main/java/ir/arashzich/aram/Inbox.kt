@@ -30,7 +30,13 @@ import java.util.concurrent.Executors
  * notifications it took out (kept in memory only, Android cannot store them), and screens waiting for changes.
  */
 object Inbox {
+    /** "Nothing new": low, so it stays off the lock screen. */
     private const val CHANNEL = "inbox"
+    /**
+     * Unread waiting: a silent channel of default importance, because Android leaves low ones off the lock screen
+     * and the summary is what stands in there for the notifications Aram took out.
+     */
+    private const val UNREAD = "unread"
     const val SUMMARY = 1
     private const val DAY = 24 * 60 * 60 * 1000L
 
@@ -128,11 +134,11 @@ object Inbox {
             keep(c)
             return
         }
-        channel(c)
+        unreadChannel(c)
         val groups = Rules.groups(unread)
         val title = c.resources.getQuantityString(R.plurals.summary_title, unread.size, unread.size)
         val tap = openApp(c)
-        val n = Notification.Builder(c, CHANNEL)
+        val n = Notification.Builder(c, UNREAD)
             .setSmallIcon(R.drawable.ic_tile)
             .setColor(c.getColor(R.color.accent))
             .setContentTitle(title)
@@ -161,6 +167,21 @@ object Inbox {
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
+    }
+
+    private fun unreadChannel(c: Context) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(UNREAD) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(UNREAD, c.getString(R.string.channel_unread), NotificationManager.IMPORTANCE_DEFAULT)
+                    .apply {
+                        setShowBadge(false)
+                        setSound(null, null)
+                        enableVibration(false)
+                        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                    }
+            )
+        }
     }
 
     private fun channel(c: Context) {
