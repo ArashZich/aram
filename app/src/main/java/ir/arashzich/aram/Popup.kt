@@ -26,6 +26,8 @@ import kotlin.math.min
 /**
  * Aram's own floating card, drawn over other apps. One at a time; a newer one replaces it.
  * Tap opens the notification, swipe up dismisses, pull down shows the whole text, holding a finger on it keeps it.
+ * A card pulled fully open stays until it is swiped up or tapped; a notification that comes meanwhile waits
+ * (only the newest one) and shows when the open card goes.
  */
 object Popup {
     private val main = Handler(Looper.getMainLooper())
@@ -33,19 +35,27 @@ object Popup {
     private var shown: View? = null
     private var shownKey: String? = null
     private val timeout = Runnable { hide() }
+    /** The shown card was pulled fully open: no timeout, and a new card does not replace it. */
+    private var pinned = false
+    private var pendingKey: String? = null
+    private var pending: (() -> Unit)? = null
 
     private const val TITLE_LINES = 1
     private const val BODY_LINES = 2
     private const val FULL_TITLE_LINES = 3
     private const val FULL_BODY_LINES = 16
-    /** An opened card stays at least this long, so there is time to read it. */
-    private const val READ_SECONDS = 20
     private val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     @SuppressLint("ClickableViewAccessibility")
     fun show(ctx: Context, key: String, app: CharSequence, title: String, body: String, icon: Drawable?,
              seconds: Int, open: () -> Unit) {
         if (!Gate.canDraw(ctx)) return
+        if (pinned && shown != null) {
+            // The same notification updated while it is being read: keep the open card as it is.
+            if (key != shownKey) { pendingKey = key; pending = { show(ctx, key, app, title, body, icon, seconds, open) } }
+            return
+        }
+        pinned = false
         // The application context: the card must not hold on to an activity.
         val c = ctx.applicationContext
         val wm = c.getSystemService(WindowManager::class.java).also { this.wm = it }
@@ -78,7 +88,7 @@ object Popup {
         var anim: ValueAnimator? = null
         val titleView = v.findViewById<TextView>(R.id.title).apply { maxLines = TITLE_LINES }
         val bodyView = v.findViewById<TextView>(R.id.body).apply { maxLines = BODY_LINES }
-        fun stay() = later(if (full) maxOf(seconds, READ_SECONDS) else seconds)
+        fun stay() { if (full) main.removeCallbacks(timeout) else later(seconds) }
         val card = v.findViewById<View>(R.id.card)
 
         fun lines(open: Boolean) {
@@ -164,8 +174,9 @@ object Popup {
                             val shown = (card.height - sp.first).toFloat() / (sp.second - sp.first)
                             val opening = vy > fling || (vy > -fling && shown > 0.3f)
                             view.animate().translationY(0f).setDuration(150).setInterpolator(EASE).start()
+                            if (opening) { full = true; pinned = true }
                             animateHeight(if (opening) sp.second else sp.first) {
-                                if (opening) full = true else lines(false)
+                                if (!opening) lines(false)
                                 settle()
                             }
                             stay()
@@ -196,12 +207,15 @@ object Popup {
 
     /** Hides the card; with [key], only when it shows that notification. */
     fun hide(key: String? = null) {
+        if (key != null && key == pendingKey) { pending = null; pendingKey = null }
         if (key != null && key != shownKey) return
         val v = shown ?: return
         val wm = wm ?: return
         shown = null
         shownKey = null
+        pinned = false
         main.removeCallbacks(timeout)
+        pending?.let { next -> pending = null; pendingKey = null; main.postDelayed(next, 250) }
         val card = v.findViewById<View>(R.id.card)
         card.animate().alpha(0f).translationY(-card.height / 2f).setDuration(180)
             .withEndAction { runCatching { wm.removeView(v) } }.start()

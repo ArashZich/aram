@@ -51,7 +51,7 @@
     <string name="seconds">%1$d s</string>
     <string name="test">Show a sample card</string>
     <string name="test_title">A sample</string>
-    <string name="test_body">Pull down to read it all, swipe up to dismiss, or tap to open.\nA long message shows only its first two lines here; pulled down, the card shows the rest, and stays on screen long enough to read it.</string>
+    <string name="test_body">Pull down to read it all, swipe up to dismiss, or tap to open.\nA long message shows only its first two lines here; pulled down, the card shows the rest, and stays open until you swipe it up.</string>
 
     <string name="lv_shade">Shade</string>
     <string name="lvh_important">Floats with Aram\'s card and is kept in the inbox.</string>
