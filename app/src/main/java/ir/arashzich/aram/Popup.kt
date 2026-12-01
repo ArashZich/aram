@@ -1,6 +1,9 @@
 package ir.arashzich.aram
 
 import android.annotation.SuppressLint
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
@@ -10,7 +13,10 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
@@ -19,7 +25,7 @@ import kotlin.math.min
 
 /**
  * Aram's own floating card, drawn over other apps. One at a time; a newer one replaces it.
- * Tap opens the notification, swipe up dismisses, holding a finger on it keeps it.
+ * Tap opens the notification, swipe up dismisses, pull down shows the whole text, holding a finger on it keeps it.
  */
 object Popup {
     private val main = Handler(Looper.getMainLooper())
@@ -27,6 +33,14 @@ object Popup {
     private var shown: View? = null
     private var shownKey: String? = null
     private val timeout = Runnable { hide() }
+
+    private const val TITLE_LINES = 1
+    private const val BODY_LINES = 2
+    private const val FULL_TITLE_LINES = 3
+    private const val FULL_BODY_LINES = 16
+    /** An opened card stays at least this long, so there is time to read it. */
+    private const val READ_SECONDS = 20
+    private val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     @SuppressLint("ClickableViewAccessibility")
     fun show(ctx: Context, key: String, app: CharSequence, title: String, body: String, icon: Drawable?,
@@ -51,22 +65,117 @@ object Popup {
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP }
 
-        val slop = ViewConfiguration.get(c).scaledTouchSlop
+        val conf = ViewConfiguration.get(c)
+        val slop = conf.scaledTouchSlop
+        val fling = conf.scaledMinimumFlingVelocity * 4f
+        val density = c.resources.displayMetrics.density
         var downY = 0f
+        var moved = false
+        var full = false
+        // While the card is being pulled open: its closed and open heights; null when there is nothing more to show.
+        var span: Pair<Int, Int>? = null
+        var velocity: VelocityTracker? = null
+        var anim: ValueAnimator? = null
+        val titleView = v.findViewById<TextView>(R.id.title).apply { maxLines = TITLE_LINES }
+        val bodyView = v.findViewById<TextView>(R.id.body).apply { maxLines = BODY_LINES }
+        fun stay() = later(if (full) maxOf(seconds, READ_SECONDS) else seconds)
         val card = v.findViewById<View>(R.id.card)
+
+        fun lines(open: Boolean) {
+            titleView.maxLines = if (open) FULL_TITLE_LINES else TITLE_LINES
+            bodyView.maxLines = if (open) FULL_BODY_LINES else BODY_LINES
+        }
+        fun setHeight(h: Int) { card.layoutParams = card.layoutParams.apply { height = h } }
+        // Back to sizing by content: the window shrinks to the card again, so it does not cover more than it shows.
+        fun settle() {
+            setHeight(ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT
+            runCatching { wm.updateViewLayout(v, lp) }
+            span = null
+        }
+        /** Measures the open card and makes the window that tall once, so pulling only resizes the card. */
+        fun startOpening(): Pair<Int, Int>? {
+            val closed = card.height
+            lines(true)
+            card.measure(View.MeasureSpec.makeMeasureSpec(card.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            val open = card.measuredHeight
+            if (open <= closed + density * 4) { lines(false); return null }
+            setHeight(closed)
+            lp.height = open + v.paddingTop + v.paddingBottom
+            runCatching { wm.updateViewLayout(v, lp) }
+            return closed to open
+        }
+        fun animateHeight(to: Int, done: () -> Unit) {
+            val from = card.height
+            anim = ValueAnimator.ofInt(from, to).apply {
+                duration = (180 + abs(to - from) / density * 0.6f).toLong().coerceAtMost(340)
+                interpolator = EASE
+                addUpdateListener { setHeight(it.animatedValue as Int) }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(a: Animator) { anim = null; done() }
+                })
+                start()
+            }
+        }
+
         card.setOnTouchListener { view, e ->
+            velocity?.addMovement(e)
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downY = e.rawY; main.removeCallbacks(timeout) }
-                MotionEvent.ACTION_MOVE -> view.translationY = min(0f, e.rawY - downY)
-                MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_DOWN -> {
+                    downY = e.rawY
+                    moved = false
+                    main.removeCallbacks(timeout)
+                    view.animate().cancel()
+                    velocity = VelocityTracker.obtain().also { it.addMovement(e) }
+                }
+                MotionEvent.ACTION_MOVE -> {
                     val dy = e.rawY - downY
+                    if (abs(dy) > slop) moved = true
+                    if (!moved) return@setOnTouchListener true
                     when {
-                        abs(dy) < slop -> { view.performClick(); hide(); open() }
-                        dy < -view.height / 4f -> hide()
-                        else -> { view.animate().translationY(0f).setDuration(150).start(); later(seconds) }
+                        dy < 0 -> { view.translationY = dy; span?.let { setHeight(it.first) } }
+                        !full && anim == null -> {
+                            view.translationY = 0f
+                            if (span == null) span = startOpening()
+                            val sp = span
+                            if (sp == null) view.translationY = min(dy / 4, 12 * density)
+                            else {
+                                val extra = sp.second - sp.first
+                                val d = dy - slop
+                                // Follows the finger to the full height, then gives only a little more.
+                                val h = if (d <= extra) d else extra + (d - extra) / 4
+                                setHeight(sp.first + h.toInt().coerceIn(0, extra + (12 * density).toInt()))
+                            }
+                        }
+                        else -> view.translationY = min(dy / 4, 12 * density)
                     }
                 }
-                MotionEvent.ACTION_CANCEL -> { view.translationY = 0f; later(seconds) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val vy = velocity?.let { it.computeCurrentVelocity(1000); it.yVelocity } ?: 0f
+                    velocity?.recycle()
+                    velocity = null
+                    val dy = e.rawY - downY
+                    val sp = span
+                    when {
+                        e.actionMasked == MotionEvent.ACTION_UP && !moved -> { view.performClick(); hide(); open() }
+                        dy < 0 && (dy < -view.height / 4f || vy < -fling) -> { if (sp != null) { lines(false); settle() }; hide() }
+                        sp != null -> {
+                            val shown = (card.height - sp.first).toFloat() / (sp.second - sp.first)
+                            val opening = vy > fling || (vy > -fling && shown > 0.3f)
+                            view.animate().translationY(0f).setDuration(150).setInterpolator(EASE).start()
+                            animateHeight(if (opening) sp.second else sp.first) {
+                                if (opening) full = true else lines(false)
+                                settle()
+                            }
+                            stay()
+                        }
+                        else -> {
+                            view.animate().translationY(0f).setDuration(220).setInterpolator(EASE).start()
+                            stay()
+                        }
+                    }
+                }
             }
             true
         }
