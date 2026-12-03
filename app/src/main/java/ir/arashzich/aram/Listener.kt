@@ -101,7 +101,9 @@ class Listener : NotificationListenerService() {
         if (reason != REASON_LISTENER_CANCEL) seen -= sbn.key
         waiting.remove(sbn.key)?.let { main.removeCallbacks(it.take) }
         if (waiting.isEmpty() && awake.isHeld) awake.release()
-        Popup.hide(sbn.key)
+        // Aram taking it out of the shade (into the inbox) must not close its card early: the card keeps the time
+        // set in Settings. Only the app or the user removing it (read elsewhere, cleared) closes the card.
+        if (reason != REASON_LISTENER_CANCEL) Popup.hide(sbn.key)
     }
 
     /**
