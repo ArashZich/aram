@@ -26,7 +26,7 @@ import java.time.LocalTime
 class Listener : NotificationListenerService() {
     private lateinit var store: Store
     private val seen = HashSet<String>()             // keys already counted, to tell a new notification from an update
-    private val dearKeys = HashSet<String>()         // keys of dear notifications left in the shade
+    private val dearKeys = HashSet<String>()         // dear notifications still in the shade, waiting for their sound
     private val lastFloat = HashMap<String, Long>()  // package -> elapsed time of its last card
     private val main = Handler(Looper.getMainLooper())
     private val waiting = HashMap<String, Waiting>() // notifications left in the shade while their sound plays
@@ -99,7 +99,8 @@ class Listener : NotificationListenerService() {
 
     // Aram's own cancel must not make the app's next repost look new; the app's own cancel does.
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankings: RankingMap, reason: Int) {
-        if (reason != REASON_LISTENER_CANCEL) {
+        if (reason == REASON_LISTENER_CANCEL) dearKeys.remove(sbn.key)
+        else {
             seen -= sbn.key
             if (dearKeys.remove(sbn.key)) {
                 Db.get(this).markKeyRead(sbn.key)
@@ -118,14 +119,22 @@ class Listener : NotificationListenerService() {
      * again. The phone stays awake for the wait: in sleep the timer stands still, and the notification stayed in the
      * shade until the screen came on.
      */
-    private fun takeLater(key: String) {
+    private fun takeLater(key: String, summary: StatusBarNotification? = null) {
         val now = SystemClock.elapsedRealtime()
         val since = waiting[key]?.since ?: now
         waiting[key]?.let { main.removeCallbacks(it.take) }
-        val take = Runnable {
-            waiting.remove(key)
-            live?.cancelNotification(key)
-            if (waiting.isEmpty() && awake.isHeld) awake.release()
+        val take = object : Runnable {
+            override fun run() {
+                // A dear child still waits for its sound: taking the summary now would take the child with it.
+                if (summary != null && holdsDear(summary)) {
+                    awake.acquire(SUMMARY_RETRY + AWAKE_EXTRA)
+                    main.postDelayed(this, SUMMARY_RETRY)
+                    return
+                }
+                waiting.remove(key)
+                live?.cancelNotification(key)
+                if (waiting.isEmpty() && awake.isHeld) awake.release()
+            }
         }
         waiting[key] = Waiting(since, take)
         val wait = Rules.soundWait(now - since)
@@ -177,8 +186,13 @@ class Listener : NotificationListenerService() {
         val dearHit = dearColor != null
         var entry: Entry? = null
         if (dearHit) {
-            dearKeys += sbn.key
-            if (!summary) entry = save(sbn, title, Level.NORMAL)
+            // Into the inbox like every other notification (the user wants the shade empty). While it waits for its
+            // sound it is in [dearKeys]: the app removing it then means it was read elsewhere.
+            entry = save(sbn, title, Level.NORMAL)
+            if (posted && Rules.letsSound(incoming, Level.NORMAL, quiet, store.digestOn)) {
+                dearKeys += sbn.key
+                takeLater(sbn.key)
+            } else cancelNotification(sbn.key)
             if (posted) {
                 Inbox.changed(this)
                 if (entry != null) Dear.arm(this, entry.id)
@@ -188,7 +202,9 @@ class Listener : NotificationListenerService() {
             // would close and it would count as seen. The summary stays while a dear child is in its group.
         } else if (Rules.collect(incoming, level)) {
             if (!summary) entry = save(sbn, title, level)
-            if (posted && Rules.letsSound(incoming, level, quiet, store.digestOn)) takeLater(sbn.key)
+            // A group summary can come before its child (the Dialer's missed call does): taking it at once would take
+            // a dear child that comes a moment later with it, so a summary always waits and is checked again.
+            if (posted && (summary || Rules.letsSound(incoming, level, quiet, store.digestOn))) takeLater(sbn.key, sbn.takeIf { summary })
             else cancelNotification(sbn.key)
             if (posted) Inbox.changed(this)
         } else if (action == Action.REMOVE) {
@@ -279,6 +295,7 @@ class Listener : NotificationListenerService() {
 
         private const val SETTLE = 10_000L
         private const val AWAKE_EXTRA = 1_000L
+        private const val SUMMARY_RETRY = 2_000L
         private const val LOOK_MS = 3_000L  // how often the opened apps are read while the screen is on
     }
 }

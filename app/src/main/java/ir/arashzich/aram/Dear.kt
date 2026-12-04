@@ -7,6 +7,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import java.time.LocalTime
 
@@ -43,7 +47,10 @@ object Dear {
             Intent(c, Reminder::class.java).setAction(ACTION).putExtra("id", id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        c.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        val am = c.getSystemService(AlarmManager::class.java)
+        // Exact, so the reminder comes at the set minute; without the permission Android may hold it ~4 minutes.
+        if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 
     fun fire(c: Context, id: Long) {
@@ -77,7 +84,20 @@ object Dear {
         }
     }
 
+    /**
+     * The reminder looks like the first time: Aram's colored card (when the screen is on). A notification is posted
+     * only for its sound and leaves the shade once the sound has played; the item waits unread in the inbox.
+     */
     private fun post(c: Context, e: Entry) {
+        val store = Store(c)
+        val color = Rules.dearColor(Incoming(e.pkg, e.title, e.body), store.words)
+        if (c.getSystemService(PowerManager::class.java).isInteractive) {
+            val app = c.applicationContext
+            Popup.show(app, "dear:${e.id}", Inbox.label(c, e.pkg), e.title, e.body, Inbox.icon(c, e.pkg),
+                store.dearShowSeconds, color) {
+                Db.get(app).get(e.id)?.let { Inbox.open(app, it) }
+            }
+        }
         if (!Inbox.canPost(c)) return
         val nm = c.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
@@ -90,7 +110,7 @@ object Dear {
             BASE + e.id.toInt(),
             Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_tile)
-                .setColor(Rules.dearColor(Incoming(e.pkg, e.title, e.body), Store(c).words) ?: c.getColor(R.color.accent))
+                .setColor(color ?: c.getColor(R.color.accent))
                 .setColorized(false)
                 .setSubText(label)
                 .setContentTitle(c.getString(R.string.dear_title, e.title.ifBlank { label }))
@@ -100,5 +120,9 @@ object Dear {
                 .setAutoCancel(true)
                 .build(),
         )
+        val id = BASE + e.id.toInt()
+        Handler(Looper.getMainLooper()).postDelayed({ nm.cancel(id) }, SOUND_MS)
     }
+
+    private const val SOUND_MS = 5_000L
 }

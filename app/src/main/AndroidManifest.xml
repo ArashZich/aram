@@ -13,6 +13,11 @@
 
     <!-- "Remind me later" alarms come back after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- A dear person's reminder comes at the set minute, not minutes late (the user asked for it on time). -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
 
     <!-- Keeps the phone awake for the few seconds a notification's sound plays, so Aram can take it on time. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
