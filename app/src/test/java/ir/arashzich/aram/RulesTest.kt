@@ -9,6 +9,7 @@ import java.time.LocalDateTime
 
 class RulesTest {
     private val tg = "org.telegram.messenger"
+    private val RED = 0xFFE53935.toInt()
     private val msg = Incoming(tg, "Sara", "are you home?")
     private val long = 1_000_000L
 
@@ -71,6 +72,38 @@ class RulesTest {
         assertTrue(Rules.inQuiet(13 * 60, 12 * 60, 14 * 60))
         assertFalse(Rules.inQuiet(14 * 60, 12 * 60, 14 * 60)) // end is exclusive
         assertFalse(Rules.inQuiet(100, 300, 300))
+    }
+
+    // ---- dear people
+
+    @Test fun dearWordFloatsInQuietAndInsideGap() {
+        val dear = listOf(Word("Sara", tg, color = RED))
+        assertEquals(Action.FLOAT, decide(words = dear, quiet = true, since = 0))
+        assertEquals(Action.KEEP, decide(words = listOf(Word("Sara", tg)), quiet = true))
+        assertEquals(Action.KEEP, decide(Incoming(tg, "Sara", "hi", ongoing = true), words = dear, quiet = true))
+        assertEquals(Action.KEEP, decide(Incoming(tg, "Sara", "hi", summary = true), words = dear, quiet = true))
+    }
+
+    @Test fun dearEligibilityChecksTypeAndPkg() {
+        val dearAny = listOf(Word("Sara", null, color = RED))
+        val dearTg = listOf(Word("Sara", tg, color = RED))
+        val normal = listOf(Word("Sara", null))
+        assertTrue(Rules.dear(msg, dearAny))
+        assertTrue(Rules.dear(msg, dearTg))
+        assertFalse(Rules.dear(msg, listOf(Word("Sara", "com.whatsapp", color = RED))))
+        assertFalse(Rules.dear(msg, normal))
+        assertFalse(Rules.dear(Incoming(tg, "Sara", "hi", ongoing = true), dearAny))
+        assertFalse(Rules.dear(Incoming(tg, "Sara", "hi", summary = true), dearAny))
+        assertFalse(Rules.dear(Incoming(tg, "Sara", "hi", urgent = true), dearAny))
+    }
+
+    @Test fun quietLeftMinutes() {
+        assertEquals(60, Rules.quietLeft(13 * 60, 12 * 60, 14 * 60))
+        assertEquals(8 * 60, Rules.quietLeft(23 * 60, 22 * 60, 7 * 60))
+        assertEquals(6 * 60, Rules.quietLeft(60, 22 * 60, 7 * 60))
+        assertEquals(0, Rules.quietLeft(12 * 60, 22 * 60, 7 * 60))
+        assertEquals(0, Rules.quietLeft(14 * 60, 12 * 60, 14 * 60))
+        assertEquals(0, Rules.quietLeft(100, 300, 300))
     }
 
     // ---- inbox
@@ -227,5 +260,15 @@ class RulesTest {
         val flat = Rules.historyRows(items, day, emptySet(), flat = true)
         assertEquals(listOf(HistoryDay(2), HistoryItem(items[0]), HistoryItem(items[1]), HistoryItem(items[2]),
             HistoryDay(0), HistoryItem(items[3])), flat)
+    }
+
+    @Test fun dearColorIsTheMatchingPersons() {
+        val blue = 0xFF1E88E5.toInt()
+        val words = listOf(Word("Baba", null, RED), Word("Ayso", tg, blue), Word("Arezoo", null))
+        assertEquals(RED, Rules.dearColor(Incoming(tg, "Baba", "hi"), words))
+        assertEquals(blue, Rules.dearColor(Incoming(tg, "Ayso", "hi"), words))
+        assertEquals(null, Rules.dearColor(Incoming("other.app", "Ayso", "hi"), words))
+        assertEquals(null, Rules.dearColor(Incoming(tg, "Arezoo", "hi"), words))
+        assertEquals(null, Rules.dearColor(Incoming(tg, "Baba", "calling", urgent = true), words))
     }
 }

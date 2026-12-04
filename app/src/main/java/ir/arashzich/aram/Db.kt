@@ -150,6 +150,8 @@ class Db private constructor(c: Context) : SQLiteOpenHelper(c, "inbox.db", null,
 
     fun markAllRead() = set("read", "cleared = 0", null)
 
+    fun markKeyRead(key: String) = set("read", "cleared = 0 AND nkey = ?", arrayOf(key))
+
     /** A reminder brings a row back into the inbox as new. */
     fun restore(id: Long) {
         writableDatabase.update("items", ContentValues().apply { put("read", 0); put("cleared", 0) },

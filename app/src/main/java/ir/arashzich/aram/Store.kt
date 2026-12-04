@@ -53,13 +53,30 @@ class Store(c: Context) {
 
     fun setLevel(pkg: String, l: Level) = p.edit().putString("lv:$pkg", l.name).apply()
 
-    // A word is stored as "pkg<TAB>text"; an empty pkg means any app.
+    // A word is stored as "pkg<TAB>text" (or "pkg<TAB>text<TAB>color" when dear); an empty pkg means any app.
     var words: List<Word>
         get() = p.getStringSet("words", emptySet())!!.map {
-            val (pkg, text) = it.split('\t', limit = 2)
-            Word(text, pkg.ifEmpty { null })
+            val parts = it.split('\t', limit = 3)
+            Word(parts[1], parts[0].ifEmpty { null }, parts.getOrNull(2)?.toIntOrNull())
         }.sortedBy { it.text.lowercase() }
-        set(v) = p.edit().putStringSet("words", v.map { "${it.pkg.orEmpty()}\t${it.text}" }.toSet()).apply()
+        set(v) = p.edit().putStringSet("words", v.map {
+            "${it.pkg.orEmpty()}\t${it.text}" + (it.color?.let { c -> "\t$c" } ?: "")
+        }.toSet()).apply()
+
+    /** Minutes before reminding about an unread dear notification; 0 = off. */
+    var dearRemindMin: Int
+        get() = p.getInt("dear_remind", 15)
+        set(v) = p.edit().putInt("dear_remind", v).apply()
+
+    /** How long a dear person's card stays, in seconds. */
+    var dearShowSeconds: Int
+        get() = p.getInt("dear_show", 16)
+        set(v) = p.edit().putInt("dear_show", v).apply()
+
+    /** Maximum number of reminders for one unread dear notification. */
+    var dearRepeat: Int
+        get() = p.getInt("dear_repeat", 1)
+        set(v) = p.edit().putInt("dear_repeat", v).apply()
 
     var quietOn: Boolean
         get() = p.getBoolean("quiet_on", false)
@@ -120,6 +137,19 @@ class Store(c: Context) {
         val all = reminders.toMutableMap()
         if (at == null) all.remove(id) else all[id] = at
         p.edit().putStringSet("remind", all.map { "${it.key}:${it.value}" }.toSet()).apply()
+    }
+
+    /** Dear reminders still to come: row id -> (time, repeats left). */
+    val dearDue: Map<Long, Pair<Long, Int>>
+        get() = p.getStringSet("dear_due", emptySet())!!.associate {
+            val (id, at, left) = it.split(':', limit = 3)
+            id.toLong() to (at.toLong() to left.toInt())
+        }
+
+    fun setDearDue(id: Long, at: Long?, left: Int = 0) {
+        val all = dearDue.toMutableMap()
+        if (at == null) all.remove(id) else all[id] = at to left
+        p.edit().putStringSet("dear_due", all.map { "${it.key}:${it.value.first}:${it.value.second}" }.toSet()).apply()
     }
 
     /** Apps that ever posted a notification. */

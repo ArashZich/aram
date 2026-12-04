@@ -20,8 +20,10 @@ class Reminder : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 Listener.wake(c)
                 Store(c).reminders.forEach { (id, at) -> arm(c, id, at) }
+                Dear.rearmAll(c)
             }
             FIRE -> fire(c, i.getLongExtra(ID, -1))
+            Dear.ACTION -> Dear.fire(c, i.getLongExtra(ID, -1))
         }
     }
 
@@ -44,9 +46,18 @@ class Reminder : BroadcastReceiver() {
             val id = i?.getLongExtra(OPEN, -1) ?: -1
             if (id < 0) return
             i?.removeExtra(OPEN)
-            a.getSystemService(NotificationManager::class.java).cancel(BASE + id.toInt())
+            val nm = a.getSystemService(NotificationManager::class.java)
+            nm.cancel(BASE + id.toInt())
+            nm.cancel(Dear.BASE + id.toInt())
             Db.get(a).get(id)?.let { Inbox.open(a, it) }
         }
+
+        fun openIntent(c: Context, id: Long): PendingIntent = PendingIntent.getActivity(
+            c, id.toInt(),
+            Intent(c, MainActivity::class.java).putExtra(OPEN, id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
 
         private fun arm(c: Context, id: Long, at: Long) {
             val fire = PendingIntent.getBroadcast(c, id.toInt(),
@@ -67,10 +78,7 @@ class Reminder : BroadcastReceiver() {
                     NotificationChannel(CHANNEL, c.getString(R.string.channel_remind), NotificationManager.IMPORTANCE_DEFAULT)
                 )
             }
-            val tap = PendingIntent.getActivity(c, id.toInt(),
-                Intent(c, MainActivity::class.java).putExtra(OPEN, id)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val tap = openIntent(c, id)
             nm.notify(BASE + id.toInt(), Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_tile)
                 .setColor(c.getColor(R.color.accent))

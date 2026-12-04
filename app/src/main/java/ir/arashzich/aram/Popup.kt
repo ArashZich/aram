@@ -5,8 +5,11 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -48,11 +51,11 @@ object Popup {
 
     @SuppressLint("ClickableViewAccessibility")
     fun show(ctx: Context, key: String, app: CharSequence, title: String, body: String, icon: Drawable?,
-             seconds: Int, open: () -> Unit) {
+             seconds: Int, color: Int? = null, open: () -> Unit) {
         if (!Gate.canDraw(ctx)) return
         if (pinned && shown != null) {
             // The same notification updated while it is being read: keep the open card as it is.
-            if (key != shownKey) { pendingKey = key; pending = { show(ctx, key, app, title, body, icon, seconds, open) } }
+            if (key != shownKey) { pendingKey = key; pending = { show(ctx, key, app, title, body, icon, seconds, color, open) } }
             return
         }
         pinned = false
@@ -63,6 +66,17 @@ object Popup {
 
         val v = LayoutInflater.from(c).inflate(R.layout.popup, null)
         v.findViewById<TextView>(R.id.app).text = c.getString(R.string.via_aram, app)
+        // A dear person's card wears their color: a thick border, a light wash of it and the app line in it.
+        if (color != null) {
+            val d = c.resources.displayMetrics.density
+            v.findViewById<View>(R.id.card).background = GradientDrawable().apply {
+                cornerRadius = 22 * d
+                setColor(blend(color, c.getColor(R.color.surface), 0.18f))
+                setStroke((3 * d).toInt(), color)
+            }
+            v.findViewById<TextView>(R.id.app).setTextColor(color)
+            v.findViewById<ImageView>(R.id.mark).imageTintList = ColorStateList.valueOf(color)
+        }
         v.findViewById<TextView>(R.id.title).apply { text = title; visibility = if (title.isEmpty()) View.GONE else View.VISIBLE }
         v.findViewById<TextView>(R.id.body).apply { text = body; visibility = if (body.isEmpty()) View.GONE else View.VISIBLE }
         v.findViewById<ImageView>(R.id.icon).setImageDrawable(icon)
@@ -198,6 +212,12 @@ object Popup {
         card.translationY = -card.resources.displayMetrics.density * 24
         card.animate().alpha(1f).translationY(0f).setDuration(220).start()
         later(seconds)
+    }
+
+    // [part] of [top] over [base], opaque.
+    private fun blend(top: Int, base: Int, part: Float): Int {
+        fun mix(shift: Int) = ((top shr shift and 0xFF) * part + (base shr shift and 0xFF) * (1 - part)).toInt()
+        return Color.rgb(mix(16), mix(8), mix(0))
     }
 
     private fun later(seconds: Int) {

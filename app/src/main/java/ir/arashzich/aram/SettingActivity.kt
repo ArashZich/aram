@@ -13,7 +13,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.provider.ContactsContract
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.EditText
@@ -49,7 +53,7 @@ class SettingActivity : Activity() {
         when (section) {
             STATUS -> bindStatus()
             APPS -> bindApps()
-            WORDS -> page.findViewById<View>(R.id.add_word).setOnClickListener { addWord() }
+            WORDS -> bindWords(page)
             CALM -> bindCalm()
             HISTORY -> choices(page.findViewById(R.id.keeps), listOf(7, 30, 90), { getString(R.string.days, it) },
                 { store.historyDays }) { store.historyDays = it; Inbox.prune(this); Inbox.changed(this) }
@@ -121,6 +125,18 @@ class SettingActivity : Activity() {
 
     // ---- people and words
 
+    private fun bindWords(page: View) {
+        page.findViewById<View>(R.id.add_word).setOnClickListener { addWord() }
+        choices(page.findViewById(R.id.dear_stays), listOf(8, 16, 30, 60), { getString(R.string.seconds, it) },
+            { store.dearShowSeconds }) { store.dearShowSeconds = it }
+        choices(page.findViewById(R.id.dear_reminds), listOf(0, 5, 15, 30, 60), {
+            if (it == 0) getString(R.string.dear_off) else getString(R.string.digest_every, it)
+        }, { store.dearRemindMin }) { store.dearRemindMin = it }
+        choices(page.findViewById(R.id.dear_repeats), listOf(1, 2, 3), {
+            resources.getQuantityString(R.plurals.dear_times, it, it)
+        }, { store.dearRepeat }) { store.dearRepeat = it }
+    }
+
     private fun renderWords() {
         val list = findViewById<LinearLayout>(R.id.words)
         list.removeAllViews()
@@ -129,39 +145,90 @@ class SettingActivity : Activity() {
             list.addView(hint(getString(R.string.words_empty)))
             return
         }
-        words.forEach { w ->
+        // Dear people (with a color) first, then the rest; each by name.
+        words.sortedWith(compareBy({ !it.dear }, { it.text.lowercase() })).forEachIndexed { i, w ->
+            if (i > 0) list.addView(View(this).apply {
+                setBackgroundColor(getColor(R.color.line))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                    marginStart = dp(56)
+                }
+            })
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(0, dp(6), 0, dp(6))
+                setPadding(0, dp(10), 0, dp(10))
+                isClickable = true
+                background = selectable()
+                contentDescription = getString(R.string.dear_color)
+                // A tap on the row picks the color; that is the one thing a row is for.
+                setOnClickListener {
+                    pickColor { picked ->
+                        store.words = store.words.map { if (it == w) it.copy(color = picked) else it }
+                        renderWords()
+                    }
+                }
             }
+            // A round badge with the first letter: filled with their color, or a plain ring when they only float.
             row.addView(TextView(this).apply {
-                text = w.text
-                textSize = 15f
-                setTextColor(getColor(R.color.ink))
+                text = w.text.trim().take(1).uppercase()
+                textSize = 17f
+                gravity = android.view.Gravity.CENTER
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    if (w.color != null) setColor(w.color) else setStroke(dp(2), getColor(R.color.line))
+                }
+                setTextColor(if (w.color != null) android.graphics.Color.WHITE else getColor(R.color.ink_soft))
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(16) }
             })
-            row.addView(TextView(this).apply {
-                text = "  ·  " + (w.pkg?.let { label(it) } ?: getString(R.string.any_app))
-                textSize = 13f
-                setTextColor(getColor(R.color.ink_soft))
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                addView(TextView(this@SettingActivity).apply {
+                    text = w.text
+                    textSize = 16f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextColor(getColor(R.color.ink))
+                })
+                addView(TextView(this@SettingActivity).apply {
+                    text = getString(R.string.word_sub, w.pkg?.let { label(it) } ?: getString(R.string.any_app),
+                        getString(if (w.dear) R.string.word_dear else R.string.word_plain))
+                    textSize = 13f
+                    maxLines = 1
+                    setTextColor(w.color ?: getColor(R.color.ink_soft))
+                })
             })
             row.addView(TextView(this).apply {
                 text = "✕"
-                textSize = 16f
+                textSize = 15f
+                gravity = android.view.Gravity.CENTER
                 contentDescription = getString(R.string.remove)
                 setTextColor(getColor(R.color.ink_soft))
-                setPaddingRelative(dp(12), dp(4), dp(4), dp(4))
-                setOnClickListener { store.words = store.words - w; renderWords() }
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                setOnClickListener {
+                    AlertDialog.Builder(this@SettingActivity)
+                        .setMessage(getString(R.string.word_remove_ask, w.text))
+                        .setPositiveButton(R.string.remove) { _, _ -> store.words = store.words - w; renderWords() }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
             })
             list.addView(row)
         }
     }
 
+    private fun selectable() = obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).run {
+        getDrawable(0).also { recycle() }
+    }
+
+    private var wordInput: EditText? = null  // the name field of the open add dialog, for the contact picker
+
     private fun addWord() {
         val launchable = launcherApps().toSet()
         val apps = listOf<String?>(null) + store.seen.filter { it != packageName && it in launchable }.sortedBy { label(it).lowercase() }
         val input = EditText(this).apply {
+            wordInput = this
             setHint(R.string.word_hint)
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine()
@@ -170,11 +237,35 @@ class SettingActivity : Activity() {
             adapter = ArrayAdapter(this@SettingActivity, android.R.layout.simple_spinner_dropdown_item,
                 apps.map { it?.let { p -> label(p) } ?: getString(R.string.any_app) })
         }
+        var color: Int? = null
+        val colorRow = TextView(this).apply {
+            textSize = 15f
+            setPadding(dp(4), dp(14), dp(4), dp(10))
+            fun show() {
+                text = if (color == null) getString(R.string.dear_color_is, "○", getString(R.string.dear_none))
+                    else getString(R.string.dear_color_is, "●", getString(DEAR_COLORS.first { it.first == color }.second))
+                setTextColor(color ?: getColor(R.color.ink))
+            }
+            show()
+            setOnClickListener { pickColor { color = it; show() } }
+        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(input)
+            addView(TextView(this@SettingActivity).apply {
+                setText(R.string.pick_contact)
+                textSize = 15f
+                setTextColor(getColor(R.color.accent))
+                setPadding(dp(4), dp(10), dp(4), dp(10))
+                setOnClickListener {
+                    runCatching {
+                        startActivityForResult(Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI), CONTACT)
+                    }
+                }
+            })
             addView(spinner)
+            addView(colorRow)
         }
         AlertDialog.Builder(this)
             .setTitle(R.string.words_title)
@@ -182,11 +273,25 @@ class SettingActivity : Activity() {
             .setPositiveButton(R.string.add) { _, _ ->
                 val text = input.text.toString().replace('\t', ' ').trim()
                 if (text.isNotEmpty()) {
-                    store.words = store.words + Word(text, apps[spinner.selectedItemPosition])
+                    store.words = store.words + Word(text, apps[spinner.selectedItemPosition], color)
                     renderWords()
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** A person's color: none (only floats) or one of [DEAR_COLORS] (dear: colored card, stays, reminds). */
+    private fun pickColor(done: (Int?) -> Unit) {
+        val options = listOf<Pair<Int?, Int>>(null to R.string.dear_none) + DEAR_COLORS
+        val labels = options.map { (c, name) ->
+            SpannableString((if (c == null) "○   " else "●   ") + getString(name)).apply {
+                if (c != null) setSpan(ForegroundColorSpan(c), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.dear_color)
+            .setItems(labels.toTypedArray<CharSequence>()) { _, i -> done(options[i].first) }
             .show()
     }
 
@@ -413,7 +518,15 @@ class SettingActivity : Activity() {
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         if (requestCode == EXPORT) exportTo(uri) else if (requestCode == IMPORT) importFrom(uri)
+        else if (requestCode == CONTACT) contactName(uri)?.let { name -> wordInput?.setText(name); wordInput?.setSelection(name.length) }
     }
+
+    // The picker grants reading only the one picked contact, so Aram needs no contacts permission.
+    private fun contactName(uri: Uri): String? = runCatching {
+        contentResolver.query(uri, arrayOf(ContactsContract.Contacts.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }.getOrNull()?.replace('\t', ' ')?.trim()?.ifEmpty { null }
 
     private fun exportTo(uri: Uri) = Inbox.load({
         runCatching {
@@ -470,6 +583,17 @@ class SettingActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     companion object {
+        /** The colors a dear person can wear, with their names; clear on both the light and the dark card. */
+        val DEAR_COLORS = listOf<Pair<Int?, Int>>(
+            0xFFE53935.toInt() to R.string.color_red,
+            0xFFD81B60.toInt() to R.string.color_pink,
+            0xFF8E24AA.toInt() to R.string.color_purple,
+            0xFF1E88E5.toInt() to R.string.color_blue,
+            0xFF00ACC1.toInt() to R.string.color_teal,
+            0xFF43A047.toInt() to R.string.color_green,
+            0xFFFB8C00.toInt() to R.string.color_orange,
+            0xFFFFB300.toInt() to R.string.color_gold,
+        )
         const val SECTION = "section"
         const val STATUS = 0
         const val APPS = 1
@@ -480,6 +604,7 @@ class SettingActivity : Activity() {
         const val LANGUAGE = 7
         private const val EXPORT = 2
         private const val IMPORT = 3
+        private const val CONTACT = 4
         private const val LOADING = "loading"
 
         val titles = mapOf(

@@ -26,6 +26,7 @@ import java.time.LocalTime
 class Listener : NotificationListenerService() {
     private lateinit var store: Store
     private val seen = HashSet<String>()             // keys already counted, to tell a new notification from an update
+    private val dearKeys = HashSet<String>()         // keys of dear notifications left in the shade
     private val lastFloat = HashMap<String, Long>()  // package -> elapsed time of its last card
     private val main = Handler(Looper.getMainLooper())
     private val waiting = HashMap<String, Waiting>() // notifications left in the shade while their sound plays
@@ -98,7 +99,13 @@ class Listener : NotificationListenerService() {
 
     // Aram's own cancel must not make the app's next repost look new; the app's own cancel does.
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankings: RankingMap, reason: Int) {
-        if (reason != REASON_LISTENER_CANCEL) seen -= sbn.key
+        if (reason != REASON_LISTENER_CANCEL) {
+            seen -= sbn.key
+            if (dearKeys.remove(sbn.key)) {
+                Db.get(this).markKeyRead(sbn.key)
+                Inbox.changed(this)
+            }
+        }
         waiting.remove(sbn.key)?.let { main.removeCallbacks(it.take) }
         if (waiting.isEmpty() && awake.isHeld) awake.release()
         // Aram taking it out of the shade (into the inbox) must not close its card early: the card keeps the time
@@ -166,8 +173,20 @@ class Listener : NotificationListenerService() {
         val since = now - (lastFloat[pkg] ?: Long.MIN_VALUE / 2)
         val action = Rules.decide(incoming, level, store.words, quiet, since, store.gapSeconds * 1000L)
 
+        val dearColor = Rules.dearColor(incoming, store.words)
+        val dearHit = dearColor != null
         var entry: Entry? = null
-        if (Rules.collect(incoming, level)) {
+        if (dearHit) {
+            dearKeys += sbn.key
+            if (!summary) entry = save(sbn, title, Level.NORMAL)
+            if (posted) {
+                Inbox.changed(this)
+                if (entry != null) Dear.arm(this, entry.id)
+            }
+        } else if (summary && holdsDear(sbn)) {
+            // Cancelling a group summary takes its children with it: a dear one would leave the shade, its card
+            // would close and it would count as seen. The summary stays while a dear child is in its group.
+        } else if (Rules.collect(incoming, level)) {
             if (!summary) entry = save(sbn, title, level)
             if (posted && Rules.letsSound(incoming, level, quiet, store.digestOn)) takeLater(sbn.key)
             else cancelNotification(sbn.key)
@@ -178,11 +197,14 @@ class Listener : NotificationListenerService() {
 
         if (posted && action == Action.FLOAT && inUse()) {
             lastFloat[pkg] = now
-            Popup.show(this, sbn.key, Inbox.label(this, pkg), title, body, icon(pkg, n), store.showSeconds) {
+            Popup.show(this, sbn.key, Inbox.label(this, pkg), title, body, icon(pkg, n), if (dearHit) store.dearShowSeconds else store.showSeconds, dearColor) {
                 if (entry != null) Inbox.open(this, entry) else open(sbn)
             }
         }
     }
+
+    private fun holdsDear(summary: StatusBarNotification) = dearKeys.isNotEmpty() &&
+        activeNotifications.orEmpty().any { it.key != summary.key && it.groupKey == summary.groupKey && it.key in dearKeys }
 
     /** Into the inbox: a chat keeps its messages line by line, a list (a mail summary) its lines. */
     private fun save(sbn: StatusBarNotification, title: String, level: Level): Entry? {

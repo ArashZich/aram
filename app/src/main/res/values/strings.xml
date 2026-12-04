@@ -177,4 +177,34 @@
     <string name="import_replace">Replace</string>
     <string name="import_done">Backup restored.</string>
     <string name="import_failed">The backup could not be restored. Nothing changed.</string>
+
+    <string name="channel_dear">Dear people — not seen yet</string>
+    <string name="dear_title">%1$s — you have not seen this yet</string>
+    <string name="pick_contact">Pick from contacts</string>
+    <string name="add_person">+  Add a person or word</string>
+    <string name="dear_section">People with a color</string>
+    <string name="word_sub">%1$s · %2$s</string>
+    <string name="word_dear">reminds if missed</string>
+    <string name="word_plain">only floats · tap to give a color</string>
+    <string name="word_remove_ask">Remove “%1$s”?</string>
+    <string name="dear_color">Color</string>
+    <string name="dear_color_is">Color:  %1$s  %2$s</string>
+    <string name="dear_none">None — only floats</string>
+    <string name="color_red">Red</string>
+    <string name="color_pink">Pink</string>
+    <string name="color_purple">Purple</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_teal">Turquoise</string>
+    <string name="color_green">Green</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_gold">Gold</string>
+    <string name="dear_hint">Their card wears their color and stays longer, their notification stays in the shade too, and a message or missed call you did not see is reminded quietly.</string>
+    <string name="dear_stay">Their card stays</string>
+    <string name="dear_remind">Remind me if not seen after</string>
+    <string name="dear_repeat">Remind at most</string>
+    <string name="dear_off">Off</string>
+    <plurals name="dear_times">
+        <item quantity="one">%1$d time</item>
+        <item quantity="other">%1$d times</item>
+    </plurals>
 </resources>

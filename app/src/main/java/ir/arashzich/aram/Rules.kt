@@ -8,8 +8,13 @@ import java.time.LocalDateTime
  */
 enum class Level { IMPORTANT, NORMAL, SILENT, SHADE }
 
-/** A person or word that always floats; [pkg] null means in any app. */
-data class Word(val text: String, val pkg: String?) {
+/**
+ * A person or word that always floats; [pkg] null means in any app. A [color] makes it dear: its card wears that
+ * color and stays until closed, and an unseen one is reminded.
+ */
+data class Word(val text: String, val pkg: String?, val color: Int? = null) {
+    val dear get() = color != null
+
     fun matches(pkg: String, title: String, body: String) =
         text.isNotBlank() && (this.pkg == null || this.pkg == pkg) &&
             (title.contains(text, ignoreCase = true) || body.contains(text, ignoreCase = true))
@@ -71,13 +76,22 @@ object Rules {
     fun decide(n: Incoming, level: Level, words: List<Word>, quiet: Boolean, sinceLast: Long, gap: Long): Action {
         if (n.summary) return Action.KEEP
         val wordHit = words.any { it.matches(n.pkg, n.title, n.body) }
+        val dearHit = words.any { it.dear && it.matches(n.pkg, n.title, n.body) }
         if (level == Level.SILENT && !wordHit && !n.ongoing && !n.urgent) return Action.REMOVE
         if (n.ongoing || n.fullScreen || n.dnd || n.lowChannel || n.repeat) return Action.KEEP
         if (n.urgent) return Action.FLOAT
+        if (dearHit) return Action.FLOAT
         if (quiet) return Action.KEEP
         if (level != Level.IMPORTANT && !wordHit) return Action.KEEP
         return if (sinceLast < gap) Action.KEEP else Action.FLOAT
     }
+
+    /** The color of the dear person [n] is from, or null (also for summaries, ongoing and calls in progress). */
+    fun dearColor(n: Incoming, words: List<Word>): Int? =
+        if (n.summary || n.ongoing || n.urgent) null
+        else words.firstOrNull { it.dear && it.matches(n.pkg, n.title, n.body) }?.color
+
+    fun dear(n: Incoming, words: List<Word>) = dearColor(n, words) != null
 
     /** Whether a notification moves into the inbox (a group summary is only cleared, its children carry it). */
     fun collect(n: Incoming, level: Level) = level != Level.SHADE && !n.ongoing && !n.urgent && !n.fullScreen
@@ -200,4 +214,14 @@ object Rules {
         from < to -> minute in from until to
         else -> minute >= from || minute < to
     }
+
+    /** Minutes from [minute] until the quiet hours end; 0 when not in quiet hours. */
+    fun quietLeft(minute: Int, from: Int, to: Int): Int = when {
+        !inQuiet(minute, from, to) -> 0
+        minute < to -> to - minute
+        else -> 24 * 60 - minute + to
+    }
+
+    /** When the next dear-person reminder is due, [everyMin] minutes after [now]. */
+    fun dearDue(now: Long, everyMin: Int) = now + everyMin * 60_000L
 }

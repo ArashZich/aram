@@ -175,4 +175,34 @@
     <string name="import_replace">جایگزین کن</string>
     <string name="import_done">پشتیبان برگردانده شد.</string>
     <string name="import_failed">پشتیبان برگردانده نشد. چیزی تغییر نکرد.</string>
+
+    <string name="channel_dear">عزیزها — هنوز ندیدی</string>
+    <string name="dear_title">%1$s — هنوز ندیدیش</string>
+    <string name="pick_contact">انتخاب از مخاطبین</string>
+    <string name="add_person">+  افزودن آدم یا کلمه</string>
+    <string name="dear_section">کسایی که رنگ دارن</string>
+    <string name="word_sub">%1$s · %2$s</string>
+    <string name="word_dear">اگه نبینی یادت میاره</string>
+    <string name="word_plain">فقط شناور · بزن تا رنگ بدی</string>
+    <string name="word_remove_ask">«%1$s» حذف بشه؟</string>
+    <string name="dear_color">رنگ</string>
+    <string name="dear_color_is">رنگ:  %1$s  %2$s</string>
+    <string name="dear_none">بدون رنگ — فقط شناور</string>
+    <string name="color_red">قرمز</string>
+    <string name="color_pink">صورتی</string>
+    <string name="color_purple">بنفش</string>
+    <string name="color_blue">آبی</string>
+    <string name="color_teal">فیروزه‌ای</string>
+    <string name="color_green">سبز</string>
+    <string name="color_orange">نارنجی</string>
+    <string name="color_gold">طلایی</string>
+    <string name="dear_hint">کارتشون با رنگ خودشون میاد و بیشتر می‌مونه، نوتیفشون تو نوار اعلان هم می‌مونه، و پیام یا تماسی که ندیدی رو آروم یادت میاره.</string>
+    <string name="dear_stay">کارتشون چقدر بمونه</string>
+    <string name="dear_remind">اگه ندیدم، یادآوری بعد از</string>
+    <string name="dear_repeat">حداکثر چند بار</string>
+    <string name="dear_off">خاموش</string>
+    <plurals name="dear_times">
+        <item quantity="one">%1$d بار</item>
+        <item quantity="other">%1$d بار</item>
+    </plurals>
 </resources>

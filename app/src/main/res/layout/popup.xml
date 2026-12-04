@@ -39,6 +39,7 @@
 
                 <!-- marks the card as Aram's own, so it is never mistaken for the app's floating notification -->
                 <ImageView
+                    android:id="@+id/mark"
                     android:layout_width="13dp"
                     android:layout_height="13dp"
                     android:layout_marginEnd="5dp"
